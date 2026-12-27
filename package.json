@@ -1,0 +1,33 @@
+{
+  "name": "jokaya-furniture-and-interior-design",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node smoke.cjs",
+    "dev": "next dev -H 127.0.0.1 -p 3467",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3467"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.0",
+    "@fontsource-variable/newsreader": "^6.0.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "playwright": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

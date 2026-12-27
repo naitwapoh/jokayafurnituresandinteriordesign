@@ -1,0 +1,204 @@
+import fs from "node:fs";
+import { NextRequest, NextResponse } from "next/server";
+import { seed } from "../seed";
+import { access, fields, schema, DB, Row, date } from "../model";
+const file = ".data/demo.json";
+const norm = (s: string) =>
+  s
+    .trim()
+    .toLowerCase()
+    .replace(/[ ()-]/g, "")
+    .replace(/^(\+?255|0)(?=\d{9}$)/, "");
+function save(db: DB) {
+  fs.mkdirSync(".data", { recursive: true });
+  fs.writeFileSync(file + ".tmp", JSON.stringify(db));
+  fs.renameSync(file + ".tmp", file);
+}
+function pick(r: Row, keys: string[]) {
+  return Object.fromEntries(["id", ...keys].map((k) => [k, r[k]]));
+}
+export async function POST(req: NextRequest) {
+  const fail = (error: string) => NextResponse.json({ error }, { status: 400 });
+  if (!req.headers.get("content-type")?.startsWith("application/json"))
+    return fail("Invalid request");
+  const { action, key: k, id, data = {}, login, secret } = await req.json();
+  let db: DB = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, "utf8"))
+    : seed();
+  db.sessions = (db.sessions || []).filter((s) => s.until > Date.now());
+  let token = req.cookies.get("jk")?.value;
+  if (action === "logout" || action === "login")
+    db.sessions = db.sessions.filter((s) => s.token !== token);
+  if (action === "login") {
+    const u = db.Staff.find(
+      (r) =>
+        [norm(r.email), norm(r.phone)].includes(norm(login)) &&
+        [r.password, r.pin].includes(secret) &&
+        secret,
+    );
+    if (!u) return fail("Check your email or phone and password or PIN.");
+    token = crypto.randomUUID();
+    db.sessions.push({ token, user: u.id, until: Date.now() + 43200000 });
+    save(db);
+  }
+  if (action === "logout") save(db);
+  const user = db.Staff.find(
+    (r) => r.id === db.sessions.find((s) => s.token === token)?.user,
+  );
+  if (!user) return NextResponse.json({});
+  const role = user.role,
+    worker = role === "Worker",
+    allowed = access[role];
+  const own = (r: Row) => r.worker === user.worker;
+  if (action === "restore" && role === "Owner") {
+    db = {
+      ...seed(),
+      sessions: db.sessions.filter((s) => s.user === "Sta101"),
+    };
+    save(db);
+    if (user.id !== "Sta101") return NextResponse.json({});
+  }
+  if (action === "save") {
+    if (!allowed.includes(k) || !Object.hasOwn(schema, k))
+      return fail("Access denied");
+    let row = db[k].find((r) => r.id === id);
+    if (id && !row) return fail("Record missing");
+    if (worker) {
+      if (
+        k === "Orders" &&
+        row &&
+        own(row) &&
+        schema.Orders.split(" ")[1]
+          .split(":")[1]
+          .split("|")
+          .includes(data.stage)
+      )
+        row.stage = data.stage;
+      else if (k === "Attendance") {
+        const open = db.Attendance.find((r) => own(r) && !r.clockOut);
+        const t = new Date(Date.now() + 10800000).toISOString().slice(11, 16);
+        if (open && id === open.id) open.clockOut = t;
+        else if (!open && !id)
+          db.Attendance.unshift({
+            id: crypto.randomUUID(),
+            worker: user.worker,
+            date: date(),
+            clockIn: t,
+            clockOut: "",
+          });
+        else return fail("Refresh attendance");
+      } else if (!(
+        ["Usage", "Problems"].includes(k) &&
+        !id &&
+        db.Orders.some((r) => own(r) && r.id === data.order)
+      ))
+        return fail("Access denied");
+    }
+    if (!worker || ["Usage", "Problems"].includes(k)) {
+      if ((id && ["Staff", "Usage"].includes(k)) || (!id && k === "Settings"))
+        return fail("Restricted change");
+      const next: Row = { ...row, id: id || crypto.randomUUID().slice(0, 8) };
+      for (const [f, t] of fields(k, role)) {
+        let v = data[f] ?? "";
+        if (t === "#" && v !== "" && Number.isFinite(+v) && +v >= 0) v = +v;
+        else if (
+          typeof v !== "string" ||
+          (!v.trim() && !["?", "file", "optionalTime"].includes(t)) ||
+          t === "#" ||
+          (t?.includes("|") && !t.split("|").includes(v)) ||
+          (t?.startsWith("@") && !db[t.slice(1)].some((x) => x.id === v)) ||
+          (t === "file" &&
+            v &&
+            v !== "/studio.png" &&
+            !/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(v))
+        )
+          return fail("Check " + f);
+        next[f] = v;
+      }
+      if (k === "Staff") {
+        if (
+          db.Staff.some(
+            (r) =>
+              norm(r.email) === norm(next.email) ||
+              norm(r.phone) === norm(next.phone),
+          )
+        )
+          return fail("Email or phone already in use");
+        if (next.role === "Worker") {
+          let w = db.Workers.find((r) => norm(r.phone) === norm(next.phone));
+          if (!w) {
+            w = {
+              id: crypto.randomUUID(),
+              name: next.name,
+              trade: "Workshop",
+              phone: next.phone,
+              dailyWage: 0,
+              pieceRate: 0,
+            };
+            db.Workers.push(w);
+          }
+          next.worker = w.id;
+        }
+      }
+      if (k === "Usage") {
+        const m = db.Materials.find((r) => r.id === next.material)!,
+          o = db.Orders.find((r) => r.id === next.order)!;
+        if (!next.quantity || next.quantity > m.stock)
+          return fail("Check available stock");
+        m.stock -= next.quantity;
+        o.materialsCost += next.quantity * m.unitCost;
+      }
+      if (k === "Payments" || k === "Invoices") {
+        const inv =
+          k === "Invoices"
+            ? next
+            : db.Invoices.find((x) => x.id === next.invoice)!;
+        if (
+          db.Payments.filter((x) => x.invoice === inv.id && x.id !== id).reduce(
+            (a, b) => a + b.amount,
+            0,
+          ) +
+            (k === "Payments" ? next.amount : 0) >
+          inv.amount
+        )
+          return fail("Payments exceed invoice total");
+      }
+      if (k === "Orders" && next.deposit > next.price)
+        return fail("Deposit exceeds price");
+      if (row) Object.assign(row, next);
+      else db[k].unshift(next);
+    }
+    save(db);
+  }
+  const out: DB = {};
+  for (const table of allowed.filter((x) => Object.hasOwn(schema, x))) {
+    let rows = db[table];
+    if (worker && table !== "Materials")
+      rows = rows.filter((r) =>
+        ["Usage", "Problems"].includes(table)
+          ? db.Orders.some((o) => own(o) && o.id === r.order)
+          : own(r),
+      );
+    out[table] = rows.map((r) =>
+      pick(
+        r,
+        fields(table, role)
+          .filter(([, t]) => t !== "secret")
+          .map(([f]) => f),
+      ),
+    );
+  }
+  const res = NextResponse.json({
+    user: pick(user, ["name", "role", "email", "phone"]),
+    db: out,
+    vat: worker ? undefined : db.Settings[0].vat,
+  });
+  if (token)
+    res.cookies.set("jk", token, {
+      httpOnly: true,
+      sameSite: "strict",
+      path: "/",
+      maxAge: 43200,
+    });
+  return res;
+}
