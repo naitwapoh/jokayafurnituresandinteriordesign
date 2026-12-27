@@ -11,6 +11,7 @@ const { chromium } = require("playwright"),
     await p.goto(base);
     await p.waitForLoadState("networkidle");
     await p.screenshot({ path: ".data/login.png" });
+    assert.equal(await p.getByText("Sample staff accounts").count(), 0);
     for (const [i, name] of [
       "asha",
       "idrisa",

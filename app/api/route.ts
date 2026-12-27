@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     const u =
       admin && login.trim().toLowerCase() === email
         ? timingSafeEqual(
-            scryptSync(secret, salt, 64),
+            scryptSync(secret.trim(), salt, 64),
             Buffer.from(hash, "hex"),
           )
           ? admin

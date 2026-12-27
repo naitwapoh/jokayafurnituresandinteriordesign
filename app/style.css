@@ -219,8 +219,7 @@ select {
   box-shadow: 0 0 0 3px var(--tint);
 }
 .primary,
-.outlineBtn,
-.accounts {
+.outlineBtn {
   padding: 11px 17px;
   border-radius: 10px;
 }
@@ -229,8 +228,7 @@ select {
   background: #4741a5;
   color: white;
 }
-.signin .primary,
-.accounts {
+.signin .primary {
   height: 54px;
   font-size: 16px;
   width: 100%;
@@ -239,30 +237,10 @@ select {
 .signin .primary {
   gap: 14px;
 }
-.accounts,
 .outlineBtn {
   border: 1px solid var(--line);
 }
-.accounts {
-  font-size: 14px;
-  color: var(--purple);
-  background: var(--tint);
-  border: none;
-  gap: 12px;
-}
-.accounts svg:last-child {
-  margin-left: auto;
-}
-.list {
-  font-size: 13px;
-  padding: 10px;
-}
-.list div {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding: 5px 0;
-}
+
 footer {
   font-size: 12px;
   text-align: center;

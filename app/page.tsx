@@ -9,7 +9,6 @@ import {
   Sun,
   Moon,
   MapPin,
-  ChevronDown,
   Users,
   Ellipsis,
   CalendarDays,
@@ -162,14 +161,13 @@ export default function Page() {
   const [session, set] = useState<Row>({}),
     [dark, theme] = useState(false),
     [show, reveal] = useState(false),
-    [accounts, toggle] = useState(false),
     [error, err] = useState(""),
     [page, go] = useState(""),
     [selected, select] = useState(""),
     [edit, form] = useState<Row | null>(null),
     [search, query] = useState(""),
     [menu, open] = useState(false),
-    [busy, wait] = useState(false);
+    [busy, wait] = useState(true);
   const user = session.user,
     db: DB = session.db || {},
     role = user?.role,
@@ -209,7 +207,11 @@ export default function Page() {
     }
   }
   useEffect(() => {
-    theme(localStorage.theme === "dark");
+    try {
+      theme(localStorage.theme === "dark");
+    } catch {
+      /* Storage may be disabled. */
+    }
     request("load");
   }, []);
   const mode = (
@@ -238,8 +240,10 @@ export default function Page() {
             <h1>Welcome back</h1>
             <p>Sign in to your Jokaya workspace.</p>
             <form
+              method="post"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (busy) return;
                 request(
                   "login",
                   Object.fromEntries(new FormData(e.currentTarget)),
@@ -252,6 +256,9 @@ export default function Page() {
                   <UserRound />
                   <input
                     name="login"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     autoComplete="username"
                     placeholder="Enter email or phone number"
                     required
@@ -264,6 +271,9 @@ export default function Page() {
                   <LockKeyhole />
                   <input
                     name="secret"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     autoComplete="current-password"
                     type={show ? "text" : "password"}
                     placeholder="Enter password or PIN"
@@ -283,28 +293,6 @@ export default function Page() {
                 Sign in <ArrowRight />
               </button>
             </form>
-            <button
-              className="accounts"
-              aria-expanded={accounts}
-              onClick={() => toggle(!accounts)}
-            >
-              <Users /> Sample staff accounts{" "}
-              <ChevronDown
-                style={{ transform: accounts ? "rotate(180deg)" : "" }}
-              />
-            </button>
-            {accounts && (
-              <div className="list">
-                {["asha", "idrisa", "neema", "zainab", "juma"].map((n, i) => (
-                  <div key={n}>
-                    <strong>
-                      {["Owner", "Manager", "Cashier", "Designer", "Worker"][i]}
-                    </strong>{" "}
-                    {n}@jokaya.co.tz <b>PIN {1001 + i}</b>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
           <footer>
             © {new Date().getFullYear()} Jokaya Furniture & Interior Design
