@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { scryptSync, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { seed } from "../seed";
 import { access, fields, schema, DB, Row, date } from "../model";
@@ -26,25 +27,47 @@ export async function POST(req: NextRequest) {
     ? JSON.parse(fs.readFileSync(file, "utf8"))
     : seed();
   db.sessions = (db.sessions || []).filter((s) => s.until > Date.now());
+  const email = process.env.JOKAYA_ADMIN_EMAIL?.trim().toLowerCase();
+  const [salt, hash] = (process.env.JOKAYA_ADMIN_HASH || "").split(":");
+  const admin: Row | undefined =
+    email && salt && /^[a-f0-9]{128}$/.test(hash)
+      ? {
+          id: "office-admin",
+          name: "Jokaya Office",
+          role: "Owner",
+          email,
+          phone: "",
+        }
+      : undefined;
   let token = req.cookies.get("jk")?.value;
   if (action === "logout" || action === "login")
     db.sessions = db.sessions.filter((s) => s.token !== token);
   if (action === "login") {
-    const u = db.Staff.find(
-      (r) =>
-        [norm(r.email), norm(r.phone)].includes(norm(login)) &&
-        [r.password, r.pin].includes(secret) &&
-        secret,
-    );
+    if (typeof login !== "string" || typeof secret !== "string" || !secret)
+      return fail("Enter your sign-in details.");
+    const u =
+      admin && login.trim().toLowerCase() === email
+        ? timingSafeEqual(
+            scryptSync(secret, salt, 64),
+            Buffer.from(hash, "hex"),
+          )
+          ? admin
+          : undefined
+        : db.Staff.find(
+            (r) =>
+              [norm(r.email), norm(r.phone)].includes(norm(login)) &&
+              [r.password, r.pin].includes(secret) &&
+              secret,
+          );
     if (!u) return fail("Check your email or phone and password or PIN.");
     token = crypto.randomUUID();
     db.sessions.push({ token, user: u.id, until: Date.now() + 43200000 });
     save(db);
   }
   if (action === "logout") save(db);
-  const user = db.Staff.find(
-    (r) => r.id === db.sessions.find((s) => s.token === token)?.user,
-  );
+  const uid = db.sessions.find((s) => s.token === token)?.user;
+  const user =
+    uid === "office-admin" ? admin : db.Staff.find((r) => r.id === uid);
   if (!user) return NextResponse.json({});
   const role = user.role,
     worker = role === "Worker",
@@ -53,10 +76,12 @@ export async function POST(req: NextRequest) {
   if (action === "restore" && role === "Owner") {
     db = {
       ...seed(),
-      sessions: db.sessions.filter((s) => s.user === "Sta101"),
+      sessions: db.sessions.filter(
+        (s) => s.token === token && ["Sta101", "office-admin"].includes(s.user),
+      ),
     };
     save(db);
-    if (user.id !== "Sta101") return NextResponse.json({});
+    if (!db.sessions.length) return NextResponse.json({});
   }
   if (action === "save") {
     if (!allowed.includes(k) || !Object.hasOwn(schema, k))
@@ -116,6 +141,8 @@ export async function POST(req: NextRequest) {
         next[f] = v;
       }
       if (k === "Staff") {
+        if (email && norm(next.email) === norm(email))
+          return fail("Reserved office email");
         if (
           db.Staff.some(
             (r) =>
@@ -171,6 +198,7 @@ export async function POST(req: NextRequest) {
     save(db);
   }
   const out: DB = {};
+  if (admin && role === "Owner") db.Staff = [admin, ...db.Staff];
   for (const table of allowed.filter((x) => Object.hasOwn(schema, x))) {
     let rows = db[table];
     if (worker && table !== "Materials")

@@ -34,3 +34,7 @@ No Supabase client or credentials are active. Adding environment variables alone
 6. Upload attachments through the validated server to receipts, mood-boards or job-problems. Prefix problem paths with the worker Auth UUID and a slash. Store object paths and issue short-lived signed links after checking access.
 7. Test each role with independent sessions, direct API requests and storage reads. Confirm worker isolation, backups and recovery before switching to live data. Keep sample mode visible until the integration passes these checks.
 
+
+## Optional office administrator
+
+The local server supports a separate password-only Owner account named Jokaya Office. It remains available after a sample reset. Configure JOKAYA_ADMIN_EMAIL and JOKAYA_ADMIN_HASH in the server's private .env.local file and restart the server. The hash format is a random 16-byte salt encoded as hex, a colon, then the hex output of Node crypto.scryptSync(password, saltHex, 64). Transfer those two settings privately when moving the sample to another computer. Neither value is required for the original sample users. Never commit the environment file. The sample Owner still has full access, so keep this demo local.
