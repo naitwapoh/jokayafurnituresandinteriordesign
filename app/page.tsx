@@ -186,22 +186,37 @@ export default function Page() {
     wait(true);
     err("");
     try {
+      let snapshot: string | null = null;
+      try {
+        snapshot = localStorage.getItem("jokaya.demo.v1");
+      } catch {}
       let res = await fetch("/api", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ...params }),
+        body: JSON.stringify({ action, ...params, snapshot }),
       });
       let s = await res.json();
       if (s.error) {
         err(s.error);
         return;
       }
+      if (s.snapshot) {
+        try {
+          localStorage.setItem("jokaya.demo.v1", s.snapshot);
+        } catch {
+          err(
+            "Enable browser storage or free space to save the hosted sample.",
+          );
+          return;
+        }
+        delete s.snapshot;
+      }
       set(s);
       form(null);
       if (!s.user || ["login", "restore", "load"].includes(action))
         nav(s.user?.role === "Worker" ? "Today" : "Overview");
     } catch {
-      err("Unable to reach the local sample. Try again.");
+      err("Unable to reach the sample. Check your connection and try again.");
     } finally {
       wait(false);
     }

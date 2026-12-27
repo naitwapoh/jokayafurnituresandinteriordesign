@@ -1,3 +1,4 @@
+import { CompactEncrypt, compactDecrypt } from "jose";
 import fs from "node:fs";
 import { scryptSync, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -10,7 +11,7 @@ const norm = (s: string) =>
     .toLowerCase()
     .replace(/[ ()-]/g, "")
     .replace(/^(\+?255|0)(?=\d{9}$)/, "");
-function save(db: DB) {
+function saveLocal(db: DB) {
   fs.mkdirSync(".data", { recursive: true });
   fs.writeFileSync(file + ".tmp", JSON.stringify(db));
   fs.renameSync(file + ".tmp", file);
@@ -22,10 +23,47 @@ export async function POST(req: NextRequest) {
   const fail = (error: string) => NextResponse.json({ error }, { status: 400 });
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail("Invalid request");
-  const { action, key: k, id, data = {}, login, secret } = await req.json();
-  let db: DB = fs.existsSync(file)
-    ? JSON.parse(fs.readFileSync(file, "utf8"))
-    : seed();
+  const {
+    action,
+    key: k,
+    id,
+    data = {},
+    login,
+    secret,
+    snapshot,
+  } = await req.json();
+
+  const hosted = process.env.VERCEL === "1";
+  const key = Buffer.from(process.env.JOKAYA_DEMO_KEY || "", "hex");
+  if (hosted && key.length !== 32)
+    return fail("The hosted sample is awaiting configuration.");
+  let db: DB;
+  if (hosted && snapshot) {
+    try {
+      const { plaintext } = await compactDecrypt(snapshot, key, {
+        keyManagementAlgorithms: ["dir"],
+        contentEncryptionAlgorithms: ["A256GCM"],
+      });
+      db = JSON.parse(new TextDecoder().decode(plaintext));
+    } catch {
+      return fail(
+        "Unable to read this browser’s demo data. Open a private window to start a fresh sample.",
+      );
+    }
+  } else
+    db =
+      !hosted && fs.existsSync(file)
+        ? JSON.parse(fs.readFileSync(file, "utf8"))
+        : seed();
+  let updated: string | undefined;
+  async function save(records: DB) {
+    if (!hosted) return saveLocal(records);
+    updated = await new CompactEncrypt(
+      new TextEncoder().encode(JSON.stringify(records)),
+    )
+      .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+      .encrypt(key);
+  }
   db.sessions = (db.sessions || []).filter((s) => s.until > Date.now());
   const email = process.env.JOKAYA_ADMIN_EMAIL?.trim().toLowerCase();
   const [salt, hash] = (process.env.JOKAYA_ADMIN_HASH || "").split(":");
@@ -62,13 +100,17 @@ export async function POST(req: NextRequest) {
     if (!u) return fail("Check your email or phone and password or PIN.");
     token = crypto.randomUUID();
     db.sessions.push({ token, user: u.id, until: Date.now() + 43200000 });
-    save(db);
+    await save(db);
   }
-  if (action === "logout") save(db);
+  if (action === "logout") await save(db);
   const uid = db.sessions.find((s) => s.token === token)?.user;
   const user =
     uid === "office-admin" ? admin : db.Staff.find((r) => r.id === uid);
-  if (!user) return NextResponse.json({});
+  if (!user) {
+    const empty = NextResponse.json({ snapshot: updated });
+    empty.cookies.delete("jk");
+    return empty;
+  }
   const role = user.role,
     worker = role === "Worker",
     allowed = access[role];
@@ -80,7 +122,7 @@ export async function POST(req: NextRequest) {
         (s) => s.token === token && ["Sta101", "office-admin"].includes(s.user),
       ),
     };
-    save(db);
+    await save(db);
     if (!db.sessions.length) return NextResponse.json({});
   }
   if (action === "save") {
@@ -195,7 +237,7 @@ export async function POST(req: NextRequest) {
       if (row) Object.assign(row, next);
       else db[k].unshift(next);
     }
-    save(db);
+    await save(db);
   }
   const out: DB = {};
   if (admin && role === "Owner") db.Staff = [admin, ...db.Staff];
@@ -219,11 +261,13 @@ export async function POST(req: NextRequest) {
   const res = NextResponse.json({
     user: pick(user, ["name", "role", "email", "phone"]),
     db: out,
+    snapshot: updated,
     vat: worker ? undefined : db.Settings[0].vat,
   });
   if (token)
     res.cookies.set("jk", token, {
       httpOnly: true,
+      secure: hosted,
       sameSite: "strict",
       path: "/",
       maxAge: 43200,

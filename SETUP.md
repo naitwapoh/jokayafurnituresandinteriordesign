@@ -38,3 +38,7 @@ No Supabase client or credentials are active. Adding environment variables alone
 ## Optional office administrator
 
 The local server supports a separate password-only Owner account named Jokaya Office. It remains available after a sample reset. Configure JOKAYA_ADMIN_EMAIL and JOKAYA_ADMIN_HASH in the server's private .env.local file and restart the server. The hash format is a random 16-byte salt encoded as hex, a colon, then the hex output of Node crypto.scryptSync(password, saltHex, 64). Transfer those two settings privately when moving the sample to another computer. Neither value is required for the original sample users. Never commit the environment file. The sample Owner still has full access, so keep this demo local.
+
+## Hosted sample on Vercel
+
+Set JOKAYA_ADMIN_EMAIL and JOKAYA_ADMIN_HASH as above, plus JOKAYA_DEMO_KEY containing 32 random bytes encoded as 64 hexadecimal characters. Keep all three server-only. Use sensitive production variables and redeploy after changing them. The Vercel route uses encrypted per-browser demo snapshots and an HTTP-only cookie in place of local disk. Refreshes preserve changes in that browser. Other devices start with a separate sample. Clearing site storage or replacing the demo key loses access to saved changes. Use small attachments in the hosted demo because browser storage and request limits apply. Sample logins remain active, including the original Owner. Do not use real records until a production database and access controls are configured.
