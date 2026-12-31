@@ -44,15 +44,9 @@ export function seed() {
   );
   add(
     "Customers",
-    [
-      "Farida Hassan",
-      "0755882190",
-      "farida@example.com",
-      "Oysterbay",
-      "Call before delivery",
-    ],
-    ["Salim Omar", "0783224110", "salim@example.com", "Masaki"],
-    ["Grace Mboya", "0712908162", "grace@example.com", "Mikocheni"],
+    ["Farida Hassan", "0755882190", "Oysterbay", "Call before delivery"],
+    ["Salim Omar", "0783224110", "Masaki"],
+    ["Grace Mboya", "0712908162", "Mikocheni"],
   );
   add(
     "Suppliers",

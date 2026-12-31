@@ -16,7 +16,7 @@ export const schema: Record<string, string> = {
   Workers: "name trade phone totalWage:#",
   Attendance: "worker:@Workers date:date clockIn:time clockOut:optionalTime",
   Payroll: "worker:@Workers amount:# type:Advance|Requested date:date notes:?",
-  Customers: "name phone email area notes:?",
+  Customers: "name phone area notes:?",
   Quotes:
     "name customer:@Customers amount:# date:date status:Draft|Sent|Accepted|Declined",
   Invoices: "customer:@Customers name amount:# date:date due:date",
