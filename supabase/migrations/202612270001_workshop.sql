@@ -30,12 +30,12 @@ language sql stable security definer set search_path='' as $$
  (select jsonb_object_agg(e.key,e.value) from jsonb_each(r.body) e
  where e.key=any(array['id','name','stage','due','specification','stock','unit','category','reorderLevel','clockIn','clockOut','date','order','material','quantity','problem','photo']))
  when m.role='Owner' then r.body
- else r.body-'totalWage' end
+ else r.body-'pay' end
  from public.workshop_records r join public.workshop_members m on m.user_id=auth.uid()
  where m.role='Owner'
  or (m.role='Manager' and r.kind in ('Products','Materials','Suppliers','Orders','Workers','Attendance','Customers','Quotes','Invoices','Payments','Expenses','Usage','Problems'))
  or (m.role='Designer' and r.kind in ('Products','Materials','Customers','Suppliers'))
- or (m.role='Cashier' and r.kind in ('Invoices','Quotes','Payments','Products','Customers'))
+ or (m.role='Cashier' and r.kind in ('Invoices','Quotes','Payments','Products','Customers','Suppliers'))
  or (m.role='Worker' and (r.kind='Materials'
  or (r.kind in ('Orders','Attendance') and r.body->>'worker'=m.worker_id)
  or (r.kind in ('Usage','Problems') and exists(select 1 from public.workshop_records j where j.kind='Orders' and j.id=r.body->>'order' and j.body->>'worker'=m.worker_id))));
@@ -44,11 +44,11 @@ revoke all on function public.read_workshop() from public,anon;
 grant execute on function public.read_workshop() to authenticated;
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 select n,n,false,3000000,array['image/jpeg','image/png','image/webp','application/pdf']
-from unnest(array['job-problems']) as n on conflict do nothing;
+from unnest(array['receipts','job-problems']) as n on conflict do nothing;
 create policy workshop_files on storage.objects for select to authenticated using (
- bucket_id='job-problems' and exists (
+ bucket_id in ('receipts','job-problems') and exists (
  select 1 from public.workshop_members m where m.user_id=auth.uid() and
  (m.role in ('Owner','Manager')
- or (m.role='Worker' and (storage.foldername(name))[1]=auth.uid()::text))));
+ or (m.role='Worker' and bucket_id='job-problems' and (storage.foldername(name))[1]=auth.uid()::text))));
 -- Writes go through a server endpoint that verifies role, assignment and file type.
 

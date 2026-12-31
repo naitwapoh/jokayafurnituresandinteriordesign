@@ -9,50 +9,74 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { DB, Row, date, lowStock, money, sum } from "./model";
+import {
+  DB,
+  Row,
+  date,
+  lowStock,
+  day,
+  money,
+  paidTo,
+  sum,
+  wageOf,
+} from "./model";
 import { totals } from "./reports";
 export default function Dashboard({
   db,
   nav,
   owner,
-  vat,
+  quick,
 }: {
   db: DB;
   nav: (k: string, id?: string) => void;
   owner: boolean;
-  vat: number;
+  quick: React.ReactNode;
 }) {
   const [week, period] = useState(true);
-  const { sales, received, expenses, wages, paid, profit } = totals(db, vat);
-  const jobs = db.Orders?.filter((o) => o.stage !== "Delivered") || [];
+  const { sales, received, expenses, profit } = totals(db);
+  const jobs = db.Orders?.filter((o) => !o.completed) || [];
   const low: Row[] = ["Products", "Materials"].flatMap(
-    (k) => db[k]?.filter(lowStock).map((r) => ({ ...r, k })) || [],
+    (k) =>
+      db[k]
+        ?.filter((r) => !r.removed && lowStock(r))
+        .map((r) => ({ ...r, k })) || [],
   );
-  const metrics: [string, string, string, any][] = [
-    ["Invoices", "Sales", money(sales), Wallet],
-    ["Payments", "Received", money(received), Banknote],
-    ["Invoices", "Outstanding", money(sales - received), Receipt],
-    ["Expenses", "Expenses", money(expenses), Wallet],
-    ["Orders", "In production", String(jobs.length), Hammer],
+  // Workers paid ahead do not reduce what is owed to the others.
+  const owed = (db.Workers || []).reduce(
+    (a, w) => a + Math.max(0, wageOf(db, w.id) - paidTo(db, w.id)),
+    0,
+  );
+  const due = jobs.filter((o) => o.due <= date(3)).length;
+  type Card = [string, string, string, any, boolean?];
+  const groups: [string, Card[]][] = [
     [
-      "Orders",
-      "Due within 3 days",
-      String(jobs.filter((o) => o.due <= date(3)).length),
-      Clock,
+      "Money",
+      [
+        ["Invoices", "Sales", money(sales), Wallet],
+        ["Invoices", "Received", money(received), Banknote],
+        [
+          "Invoices",
+          "Outstanding",
+          money(sales - received),
+          Receipt,
+          sales > received,
+        ],
+        ["Expenses", "Expenses", money(expenses), Wallet],
+        ["Payroll", "Wages remaining", money(owed), Users, owed > 0],
+        ["Reports", "Profit", money(profit), TrendingUp],
+      ],
     ],
-    ["Products", "Low stock", String(low.length), Package],
-    ...(db.Payroll
-      ? [
-          ["Workers", "Wages remaining", money(wages - paid), Users] as [
-            string,
-            string,
-            string,
-            any,
-          ],
-        ]
-      : []),
-    ["Reports", "Est. profit", money(profit), TrendingUp],
+    [
+      "Workshop and stock",
+      [
+        ["Orders", "In production", String(jobs.length), Hammer],
+        ["Orders", "Due within 3 days", String(due), Clock, due > 0],
+        ["Products", "Low stock", String(low.length), Package, low.length > 0],
+      ],
+    ],
   ];
+  const open = (k: string, n: string) =>
+    nav(k === "Payroll" ? "Workers" : n === "Low stock" ? low[0]?.k || k : k);
   const points = Array.from({ length: week ? 7 : 30 }, (_, i) =>
     date(i - (week ? 6 : 29)),
   );
@@ -64,6 +88,11 @@ export default function Dashboard({
       ),
     );
   const vals = trend("Invoices", "amount");
+  const spark: Record<string, number[]> = {
+    Sales: vals,
+    Received: trend("Payments", "amount"),
+    Expenses: trend("Expenses", "amount"),
+  };
   const line = (a: number[]) =>
     a
       .map(
@@ -75,39 +104,44 @@ export default function Dashboard({
       .join(" ");
   return (
     <>
-      <div className="metrics">
-        {metrics
-          .filter(([k]) => db[k] || (k === "Reports" && owner))
-          .map(([k, n, v, Icon], i) => (
-            <button
-              key={n}
-              className="panel metric"
-              onClick={() => nav(n === "Low stock" ? low[0]?.k || k : k)}
-            >
-              <div>
-                <Icon />
-                {n}
-              </div>
-              <strong>{v}</strong>
-              {[0, 1].includes(i) && db.Invoices && (
-                <svg viewBox="0 0 160 40">
-                  <polyline
-                    points={line(
-                      i
-                        ? points.map((d) =>
-                            sum(db.Payments.filter((p) => p.date === d)),
-                          )
-                        : vals,
+      {quick}
+      {groups.map(([name, cards]) => {
+        const shown = cards.filter(
+          ([k]) => db[k] || (k === "Reports" && owner),
+        );
+        return (
+          shown.length > 0 && (
+            <section key={name} className="cardGroup">
+              <h3>{name}</h3>
+              <div className="metrics">
+                {shown.map(([k, n, v, Icon, warn]) => (
+                  <button
+                    key={n}
+                    className={"panel metric" + (warn ? " alert" : "")}
+                    onClick={() => open(k, n)}
+                  >
+                    <div>
+                      <Icon />
+                      {n}
+                    </div>
+                    <strong>{v}</strong>
+                    {spark[n] && (
+                      <svg viewBox="0 0 160 40" aria-hidden="true">
+                        <polyline
+                          points={line(spark[n])}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3"
+                        />
+                      </svg>
                     )}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                  />
-                </svg>
-              )}
-            </button>
-          ))}
-      </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )
+        );
+      })}
       {db.Invoices && (
         <section className="panel pad">
           <header>
@@ -160,7 +194,11 @@ export default function Dashboard({
                 >
                   {r.name}
                   <span className={"badge" + (k ? "" : " warn")}>
-                    {k ? r.stage || money(r.amount) : r.stock + " left"}
+                    {k === "Orders"
+                      ? "Due " + day(r.due)
+                      : k
+                        ? money(r.amount)
+                        : r.stock + " left"}
                   </span>
                 </button>
               ))}

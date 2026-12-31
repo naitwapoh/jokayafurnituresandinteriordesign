@@ -9,6 +9,7 @@ import {
   label,
   paidFor,
   paidTo,
+  wageOf,
   schema,
   DB,
   Row,
@@ -144,23 +145,88 @@ export async function POST(req: NextRequest) {
     await save(db);
     if (!db.sessions.length) return NextResponse.json({});
   }
+  if (action === "remove") {
+    if (
+      !["Owner", "Manager"].includes(role) ||
+      !allowed.includes(k) ||
+      !Object.hasOwn(schema, k) ||
+      k === "Settings"
+    )
+      return fail("Access denied");
+    const row = db[k].find((r) => r.id === id);
+    if (!row) return fail("This record cannot be removed");
+    const drop = (t: string, test: (r: Row) => boolean) => {
+      db[t] = (db[t] || []).filter((r) => !test(r));
+    };
+    const used = (t: string, f: string) =>
+      (db[t] || []).some((r) => r[f] === id);
+    const signOut = (staff: string) => {
+      db.sessions = db.sessions.filter((s) => s.user !== staff);
+    };
+    if (k === "Staff") {
+      if (id === user.id) return fail("You cannot remove your own account");
+      signOut(id);
+    }
+    if (k === "Workers") {
+      const login = db.Staff.find((r) => r.worker === id);
+      if (login && role !== "Owner")
+        return fail("Ask an Owner to remove a worker who can sign in");
+      if (login) {
+        signOut(login.id);
+        drop("Staff", (r) => r.id === login.id);
+      }
+    }
+    if (k === "Invoices") drop("Payments", (r) => r.invoice === id);
+    if (k === "Orders")
+      for (const t of ["Usage", "Problems"]) drop(t, (r) => r.order === id);
+    // Past records still need the name, so people in use are only hidden.
+    const keepName =
+      (k === "Workers" &&
+        ["Orders", "Payroll", "Attendance"].some((t) => used(t, "worker"))) ||
+      (k === "Customers" &&
+        ["Orders", "Invoices", "Quotes"].some((t) => used(t, "customer"))) ||
+      (k === "Suppliers" &&
+        ["Products", "Materials"].some((t) => used(t, "supplier"))) ||
+      (k === "Materials" && used("Usage", "material"));
+    if (keepName) row.removed = true;
+    else drop(k, (r) => r.id === id);
+    await save(db);
+  }
+  if (action === "complete") {
+    if (!["Owner", "Manager"].includes(role) || !allowed.includes(k))
+      return fail("Access denied");
+    const row = db[k]?.find((r) => r.id === id);
+    if (!row) return fail("Record missing");
+    if (k === "Orders") row.completed = row.completed ? "" : date();
+    else if (k === "Invoices") {
+      // The rest of the money is recorded, so sales and payments always agree.
+      const amount = row.amount - paidFor(db, id);
+      if (!(amount > 0)) return fail("This sale is already fully paid");
+      const methods = fields("Payments", role).find(
+        ([f]) => f === "method",
+      )![1];
+      if (!methods.split("|").includes(data?.method))
+        return fail("Choose how the customer paid");
+      db.Payments.unshift({
+        id: crypto.randomUUID().slice(0, 8),
+        invoice: id,
+        amount,
+        type: "Balance",
+        method: data.method,
+        date: date(),
+        reference: "",
+        receiptNumber: "",
+      });
+    } else return fail("Access denied");
+    await save(db);
+  }
   if (action === "save") {
     if (!allowed.includes(k) || !Object.hasOwn(schema, k))
       return fail("Access denied");
     let row = db[k].find((r) => r.id === id);
     if (id && !row) return fail("Record missing");
     if (worker) {
-      if (
-        k === "Orders" &&
-        row &&
-        own(row) &&
-        schema.Orders.split(" ")[1]
-          .split(":")[1]
-          .split("|")
-          .includes(data.stage)
-      )
-        row.stage = data.stage;
-      else if (k === "Attendance") {
+      if (k === "Attendance") {
         const open = db.Attendance.find((r) => own(r) && !r.clockOut);
         const t = new Date(Date.now() + 10800000).toISOString().slice(11, 16);
         if (open && id === open.id) open.clockOut = t;
@@ -181,11 +247,13 @@ export async function POST(req: NextRequest) {
         return fail("Access denied");
     }
     if (!worker || ["Usage", "Problems"].includes(k)) {
-      if ((id && ["Staff", "Usage"].includes(k)) || (!id && k === "Settings"))
+      if ((id && k === "Usage") || (!id && k === "Settings"))
         return fail("Restricted change");
       const next: Row = { ...row, id: id || crypto.randomUUID().slice(0, 8) };
       for (const [f, t] of fields(k, role)) {
         let v = data[f] ?? "";
+        // A blank password or PIN keeps the current one.
+        if (t === "secret" && row && v === "") continue;
         if (t === "#" && v !== "" && Number.isFinite(+v) && +v >= 0) v = +v;
         else if (
           typeof v !== "string" ||
@@ -207,23 +275,33 @@ export async function POST(req: NextRequest) {
         if (
           db.Staff.some(
             (r) =>
-              norm(r.email) === norm(next.email) ||
-              norm(r.phone) === norm(next.phone),
+              r.id !== id &&
+              (norm(r.email) === norm(next.email) ||
+                norm(r.phone) === norm(next.phone)),
           )
         )
           return fail("Email or phone already in use");
-        if (next.role === "Worker") {
-          let w = db.Workers.find((r) => norm(r.phone) === norm(next.phone));
+        if (id === user.id && next.role !== role)
+          return fail("You cannot change your own role");
+        if (row && (data.password || data.pin || next.role !== row.role))
+          db.sessions = db.sessions.filter(
+            (s) => s.user !== id || s.token === token,
+          );
+        if (next.role !== "Worker") next.worker = undefined;
+        else {
+          let w =
+            db.Workers.find((r) => r.id === next.worker) ||
+            db.Workers.find((r) => norm(r.phone) === norm(next.phone));
           if (!w) {
             w = {
               id: crypto.randomUUID(),
               name: next.name,
               trade: "Workshop",
               phone: next.phone,
-              totalWage: 0,
             };
             db.Workers.push(w);
           }
+          delete w.removed;
           next.worker = w.id;
         }
       }
@@ -237,7 +315,7 @@ export async function POST(req: NextRequest) {
         if (!next.quantity || next.quantity > m.stock)
           return fail("Check available stock");
         m.stock -= next.quantity;
-        o.materialsCost += next.quantity * m.unitCost;
+        o.materialsCost = (o.materialsCost || 0) + next.quantity * m.unitCost;
       }
       if (k === "Payments" || k === "Invoices") {
         const inv =
@@ -253,21 +331,39 @@ export async function POST(req: NextRequest) {
       }
       if (k === "Invoices" && next.due < next.date)
         return fail("End date is before the starting date");
-      if (k === "Workers") next.totalWage ??= 0;
-      if (k === "Payroll" || k === "Workers") {
-        const w =
-          k === "Workers"
-            ? next
-            : db.Workers.find((x) => x.id === next.worker)!;
-        if (
-          paidTo(others("Payroll"), w.id) +
-            (k === "Payroll" ? next.amount : 0) >
-          w.totalWage
-        )
-          return fail("Payments exceed the worker's total wage");
+      if (k === "Orders") next.pay ??= 0;
+      if (
+        k === "Payroll" &&
+        paidTo(others("Payroll"), next.worker) + next.amount >
+          wageOf(db, next.worker)
+      )
+        return fail(
+          "Payments exceed the pay for this worker's tasks. Set the worker pay on their production orders first",
+        );
+      const full = data.paying === "Paid in full";
+      if (k === "Invoices" && !id && (full || data.paying === "Advance")) {
+        const amount = full ? next.amount : Number(data.advance);
+        if (!(amount > 0)) return fail("Enter the advance paid");
+        if (amount > next.amount)
+          return fail("The advance cannot be more than the amount required");
+        const methods = fields("Payments", role).find(
+          ([f]) => f === "method",
+        )![1];
+        if (!methods.split("|").includes(data.payMethod))
+          return fail("Choose how the customer paid");
+        db.Payments.unshift({
+          id: crypto.randomUUID().slice(0, 8),
+          invoice: next.id,
+          amount,
+          type: full ? "Balance" : "Advance",
+          method: data.payMethod,
+          date: next.date,
+          reference: "",
+          receiptNumber: "",
+        });
       }
-      if (k === "Orders" && next.deposit > next.price)
-        return fail("Deposit exceeds price");
+      if (k === "Orders" && next.due < next.taken)
+        return fail("Order due is before the order was taken");
       if (row) Object.assign(row, next);
       else db[k].unshift(next);
     }
@@ -288,7 +384,8 @@ export async function POST(req: NextRequest) {
         r,
         fields(table, role)
           .filter(([, t]) => t !== "secret")
-          .map(([f]) => f),
+          .map(([f]) => f)
+          .concat("removed", "completed"),
       ),
     );
   }
@@ -296,7 +393,13 @@ export async function POST(req: NextRequest) {
     user: pick(user, ["name", "role", "email", "phone"]),
     db: out,
     snapshot: updated,
-    vat: worker ? undefined : db.Settings[0].vat,
+    // Printed on invoices and quotes by every role that handles sales.
+    company: allowed.includes("Invoices")
+      ? pick(
+          db.Settings[0],
+          fields("Settings", "Owner").map(([f]) => f),
+        )
+      : undefined,
   });
   if (token)
     res.cookies.set("jk", token, {

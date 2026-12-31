@@ -1,4 +1,15 @@
 import { schema, date, DB } from "./model";
+/** Placeholders for invoices and quotes, to be replaced in Settings. */
+export const sampleCompany = {
+  email: "info@jokaya.co.tz",
+  tin: "000-000-000",
+  bank: "Sample Bank, Shinyanga Branch",
+  accountName: "Jokaya Furniture & Interior Design",
+  accountNumber: "0000 0000 0000",
+  mobileMoney: "M-Pesa till 000000",
+  terms:
+    "50% deposit confirms the order and the balance is due before delivery.",
+};
 export function seed() {
   const d: DB = {};
   for (const k in schema) d[k] = [];
@@ -32,62 +43,32 @@ export function seed() {
   );
   add("Settings", [
     "Jokaya Furniture & Interior Design",
-    "Masaki, Dar es Salaam",
+    "Shinyanga",
     "+255 754 120 100",
-    18,
+    ...Object.values(sampleCompany),
   ]);
   add(
     "Workers",
-    ["Juma Mushi", "Carpenter", "+255754120104", 850000],
-    ["Rehema Ally", "Upholsterer", "0758231109", 780000],
-    ["Baraka Said", "Finisher", "0712325172", 640000],
+    ["Juma Mushi", "Carpenter", "+255754120104"],
+    ["Rehema Ally", "Upholsterer", "0758231109"],
+    ["Baraka Said", "Finisher", "0712325172"],
   );
   add(
     "Customers",
-    ["Farida Hassan", "0755882190", "Oysterbay", "Call before delivery"],
-    ["Salim Omar", "0783224110", "Masaki"],
-    ["Grace Mboya", "0712908162", "Mikocheni"],
+    ["Farida Hassan", "0755882190", "Shinyanga", "Call before delivery"],
+    ["Salim Omar", "0783224110", "Shinyanga"],
+    ["Grace Mboya", "0712908162", "Shinyanga"],
   );
   add(
     "Suppliers",
-    ["Keko Timber", "0765345789", "Keko"],
-    ["Kariakoo Textiles", "0718445672", "Kariakoo"],
+    ["Keko Timber", "0765345789", "Shinyanga"],
+    ["Kariakoo Textiles", "0718445672", "Shinyanga"],
   );
   add(
     "Products",
-    [
-      "Bahari lounge chair",
-      "JK-101",
-      "Mvule, linen",
-      850000,
-      490000,
-      3,
-      2,
-      "Natural oil",
-      "Indigo upholstery",
-    ],
-    [
-      "Kisiwa dining table",
-      "JK-102",
-      "Teak",
-      1950000,
-      1100000,
-      1,
-      2,
-      "Matte",
-      "Seats six",
-    ],
-    [
-      "Mlimani console",
-      "JK-103",
-      "Oak",
-      720000,
-      410000,
-      4,
-      1,
-      "Walnut",
-      "Two drawers",
-    ],
+    ["Bahari lounge chair", "Sup102", "pc", 3, 850000, 490000],
+    ["Kisiwa dining table", "Sup101", "pc", 1, 1950000, 1100000],
+    ["Mlimani console", "Sup101", "pc", 4, 720000, 410000],
   );
   add(
     "Materials",
@@ -103,44 +84,31 @@ export function seed() {
   add(
     "Orders",
     [
+      "Wor101",
       "Kisiwa dining set",
-      "Assembly",
-      "Wor101",
-      date(1),
+      date(-6),
       "Cus101",
+      date(1),
+      500000,
       "Six seats, 180 × 90 cm teak top",
-      2800000,
-      1400000,
-      900000,
-      350000,
-      120000,
-      "Oil finish",
     ],
     [
-      "Slatted TV console",
-      "Cutting",
       "Wor101",
-      date(3),
+      "Slatted TV console",
+      date(-2),
       "Cus102",
+      date(3),
+      350000,
       "220 cm, hidden cable channel",
-      950000,
-      400000,
-      320000,
-      110000,
-      60000,
     ],
     [
-      "Bahari sofa",
-      "Upholstery",
       "Wor102",
-      date(2),
+      "Bahari sofa",
+      date(-9),
       "Cus103",
+      date(2),
+      780000,
       "Three seats in sand linen",
-      2200000,
-      900000,
-      820000,
-      260000,
-      80000,
     ],
   );
   add(
@@ -153,7 +121,6 @@ export function seed() {
     ["Wor101", 200000, "Advance", date(-6)],
     ["Wor101", 150000, "Requested", date(-1), "School fees"],
     ["Wor102", 300000, "Advance", date(-4)],
-    ["Wor103", 640000, "Requested", date(-2)],
   );
   add("Quotes", ["Teak wardrobe", "Cus102", 3100000, date(), "Sent"]);
   add(
@@ -180,7 +147,7 @@ export function seed() {
     ...d.Invoices.map((v, i) => [
       v.id,
       i < 3 ? [1400000, 400000, 900000][i] : v.amount,
-      i < 3 ? "Deposit" : "Balance",
+      i < 3 ? "Advance" : "Balance",
       ["Bank", "Cash", "M-Pesa", "Mixx by Yas"][i % 4],
       v.date,
       "JK26" + i,

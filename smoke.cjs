@@ -42,7 +42,7 @@ const { chromium } = require("playwright"),
                     action: "save",
                     key: "Orders",
                     id: "Ord103",
-                    data: { stage: "Ready" },
+                    data: { name: "Changed" },
                   },
                 })
               ).status(),

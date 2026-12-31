@@ -1,4 +1,5 @@
 import { DB, Row } from "./model";
+import { sampleCompany } from "./seed";
 const removed = [
   "Decor",
   "Projects",
@@ -12,8 +13,25 @@ const isDate = (s: any) => /^\d{4}-\d\d-\d\d$/.test(s);
 /** Convert records saved before the raw materials, wages and sales changes.
  *  The originals stay in db.archive, which is never sent to the browser. */
 export function upgrade(db: DB) {
+  const { vat, ...settings } = db.Settings[0];
+  db.Settings[0] = { ...sampleCompany, ...settings };
+  for (const p of db.Payments) if (p.type === "Deposit") p.type = "Advance";
+  // Orders used to have stages. Delivered ones are now marked completed.
+  for (const o of db.Orders)
+    if ("stage" in o) {
+      o.lastStage = o.stage;
+      if (o.stage === "Delivered") o.completed ||= o.due;
+      delete o.stage;
+    }
   if (!db.Decor) return;
-  const kept = ["Materials", "Workers", "Payroll", "Payments", "Expenses"];
+  const kept = [
+    "Materials",
+    "Workers",
+    "Orders",
+    "Payroll",
+    "Payments",
+    "Expenses",
+  ];
   db.archive = [
     structuredClone(
       Object.fromEntries([...removed, ...kept].map((k) => [k, db[k] || []])),
@@ -35,24 +53,6 @@ export function upgrade(db: DB) {
       stock: r.stock,
     })),
   ];
-  // Wages earned so far under the old daily and piece rates.
-  db.Workers = db.Workers.map((w) => {
-    const days = new Set(
-      db.Attendance.filter((a) => a.worker === w.id && a.clockOut).map(
-        (a) => a.date,
-      ),
-    ).size;
-    const pieces = db.Payroll.filter(
-      (p) => p.worker === w.id && p.type === "Piece-work",
-    ).reduce((a, p) => a + p.quantity, 0);
-    return {
-      id: w.id,
-      name: w.name,
-      trade: w.trade,
-      phone: w.phone,
-      totalWage: days * (w.dailyWage || 0) + pieces * (w.pieceRate || 0),
-    };
-  });
   db.Payroll = db.Payroll.filter((p) => p.type === "Advance").map(
     ({ quantity, ...p }) => ({ ...p, amount: quantity }) as Row,
   );
@@ -71,6 +71,7 @@ export function upgrade(db: DB) {
     amount: r.amount,
     date: r.date,
     method: r.method === "Cash" ? "Cash" : "Transfer",
+    receipt: String(r.receipt).startsWith("data:") ? r.receipt : "",
   }));
   for (const k of removed) delete db[k];
 }

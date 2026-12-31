@@ -7,6 +7,7 @@ export async function downloadExcel(
   file: string,
   tables: { k: string; name: string; rows?: Row[] }[],
   summary?: [string, number][],
+  months: Row[] = [],
 ) {
   const { default: write } = await import("write-excel-file/browser");
   const head = (value: string) => ({
@@ -20,8 +21,11 @@ export async function downloadExcel(
   const sheets: Sheet[] = tables.map(({ k, name, rows }) => ({
     k,
     name,
-    rows: rows || db[k],
-    cols: columns(k, role).filter(([, t]) => t !== "file"),
+    rows: (rows || db[k]).filter((r) => !r.removed),
+    cols: [
+      ...columns(k, role).filter(([, t]) => t !== "file"),
+      ...(k === "Orders" ? [["completed", "date"]] : []),
+    ],
   }));
   const out = sheets.map(({ k, name, cols, rows }) => ({
     sheet: name,
@@ -51,6 +55,25 @@ export async function downloadExcel(
       ),
     ],
   }));
+  if (months.length)
+    out.unshift({
+      sheet: "Profit by period",
+      stickyRowsCount: 1,
+      columns: [20, 18, 18, 18, 18].map((width) => ({ width })),
+      data: [
+        ["Dates", "Sales", "Expenses", "Wages", "Profit"].map((x, i) =>
+          head(x + (i ? " (TSh)" : "")),
+        ),
+        ...months.map((m) => [
+          { value: m.month, type: String },
+          ...[m.sales, m.expenses, m.wages, m.profit].map((value) => ({
+            value,
+            type: Number,
+            format: "#,##0",
+          })),
+        ]),
+      ],
+    });
   if (summary)
     out.unshift({
       sheet: "Summary",
