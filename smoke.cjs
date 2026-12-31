@@ -42,7 +42,7 @@ const { chromium } = require("playwright"),
                     action: "save",
                     key: "Orders",
                     id: "Ord103",
-                    data: { stage: "Ready" },
+                    data: { name: "Changed" },
                   },
                 })
               ).status(),
@@ -71,7 +71,7 @@ const { chromium } = require("playwright"),
       if (i !== 4) await p.getByText("More", { exact: true }).first().click();
       const options = await p.locator(".choices button").allTextContents();
       assert(options.length > 0);
-      if (i === 4) assert(!options.includes("Payroll entries"));
+      if (i === 4) assert(!options.includes("Worker payments"));
       if (i === 0) await p.screenshot({ path: ".data/more.png" });
       await p.locator(".choices button").first().click();
       assert.equal(await p.locator(".sheet").count(), 0);

@@ -1,4 +1,15 @@
 import { schema, date, DB } from "./model";
+/** Placeholders for invoices and quotes, to be replaced in Settings. */
+export const sampleCompany = {
+  email: "info@jokaya.co.tz",
+  tin: "000-000-000",
+  bank: "Sample Bank, Shinyanga Branch",
+  accountName: "Jokaya Furniture & Interior Design",
+  accountNumber: "0000 0000 0000",
+  mobileMoney: "M-Pesa till 000000",
+  terms:
+    "50% deposit confirms the order and the balance is due before delivery.",
+};
 export function seed() {
   const d: DB = {};
   for (const k in schema) d[k] = [];
@@ -32,136 +43,72 @@ export function seed() {
   );
   add("Settings", [
     "Jokaya Furniture & Interior Design",
-    "Masaki, Dar es Salaam",
+    "Shinyanga",
     "+255 754 120 100",
-    18,
+    ...Object.values(sampleCompany),
   ]);
   add(
     "Workers",
-    ["Juma Mushi", "Carpenter", "+255754120104", 35000, 15000],
-    ["Rehema Ally", "Upholsterer", "0758231109", 40000, 20000],
-    ["Baraka Said", "Finisher", "0712325172", 32000, 12000],
+    ["Juma Mushi", "Carpenter", "+255754120104"],
+    ["Rehema Ally", "Upholsterer", "0758231109"],
+    ["Baraka Said", "Finisher", "0712325172"],
   );
   add(
     "Customers",
-    [
-      "Farida Hassan",
-      "0755882190",
-      "farida@example.com",
-      "Oysterbay",
-      "Call before delivery",
-    ],
-    ["Salim Omar", "0783224110", "salim@example.com", "Masaki"],
-    ["Grace Mboya", "0712908162", "grace@example.com", "Mikocheni"],
+    ["Farida Hassan", "0755882190", "Shinyanga", "Call before delivery"],
+    ["Salim Omar", "0783224110", "Shinyanga"],
+    ["Grace Mboya", "0712908162", "Shinyanga"],
   );
   add(
     "Suppliers",
-    ["Keko Timber", "0765345789", "Keko"],
-    ["Kariakoo Textiles", "0718445672", "Kariakoo"],
+    ["Keko Timber", "0765345789", "Shinyanga"],
+    ["Kariakoo Textiles", "0718445672", "Shinyanga"],
   );
   add(
     "Products",
-    [
-      "Bahari lounge chair",
-      "JK-101",
-      "Mvule, linen",
-      850000,
-      490000,
-      3,
-      2,
-      "Natural oil",
-      "Indigo upholstery",
-    ],
-    [
-      "Kisiwa dining table",
-      "JK-102",
-      "Teak",
-      1950000,
-      1100000,
-      1,
-      2,
-      "Matte",
-      "Seats six",
-    ],
-    [
-      "Mlimani console",
-      "JK-103",
-      "Oak",
-      720000,
-      410000,
-      4,
-      1,
-      "Walnut",
-      "Two drawers",
-    ],
-  );
-  add(
-    "Decor",
-    ["Kitenge cushion", "Sup102", 55000, 26000, 12, 4],
-    ["Woven pendant", "Sup101", 185000, 96000, 2, 3],
+    ["Bahari lounge chair", "Sup102", "pc", 3, 850000, 490000],
+    ["Kisiwa dining table", "Sup101", "pc", 1, 1950000, 1100000],
+    ["Mlimani console", "Sup101", "pc", 4, 720000, 410000],
   );
   add(
     "Materials",
-    ...["Timber", "Board", "Foam", "Fabric", "Hardware", "Finishes"].map(
-      (c, i) => [
-        [
-          "Mvule",
-          "MDF 18mm",
-          "High density foam",
-          "Sand linen",
-          "Brass hinge",
-          "Clear lacquer",
-        ][i],
-        c,
-        [45, 6, 3, 21, 60, 4][i],
-        ["ft", "sheet", "sheet", "m", "pc", "L"][i],
-        5,
-        [8500, 64000, 74000, 24000, 4500, 32000][i],
-        i === 2 || i === 3 ? "Sup102" : "Sup101",
-      ],
-    ),
+    ["Mvule (ft)", "Sup101", 8500, 45],
+    ["MDF 18mm (sheet)", "Sup101", 64000, 6],
+    ["High density foam (sheet)", "Sup102", 74000, 3],
+    ["Sand linen (m)", "Sup102", 24000, 21],
+    ["Brass hinge (pc)", "Sup101", 4500, 60],
+    ["Clear lacquer (L)", "Sup101", 32000, 4],
+    ["Kitenge cushion", "Sup102", 26000, 12],
+    ["Woven pendant", "Sup101", 96000, 2],
   );
   add(
     "Orders",
     [
+      "Wor101",
       "Kisiwa dining set",
-      "Assembly",
-      "Wor101",
-      date(1),
+      date(-6),
       "Cus101",
+      date(1),
+      500000,
       "Six seats, 180 × 90 cm teak top",
-      2800000,
-      1400000,
-      900000,
-      350000,
-      120000,
-      "Oil finish",
     ],
     [
-      "Slatted TV console",
-      "Cutting",
       "Wor101",
-      date(3),
+      "Slatted TV console",
+      date(-2),
       "Cus102",
+      date(3),
+      350000,
       "220 cm, hidden cable channel",
-      950000,
-      400000,
-      320000,
-      110000,
-      60000,
     ],
     [
-      "Bahari sofa",
-      "Upholstery",
       "Wor102",
-      date(2),
+      "Bahari sofa",
+      date(-9),
       "Cus103",
+      date(2),
+      780000,
       "Three seats in sand linen",
-      2200000,
-      900000,
-      820000,
-      260000,
-      80000,
     ],
   );
   add(
@@ -171,8 +118,9 @@ export function seed() {
   );
   add(
     "Payroll",
-    ["Wor101", "Advance", 10000, date(-1)],
-    ["Wor101", "Piece-work", 2, date(-1)],
+    ["Wor101", 200000, "Advance", date(-6)],
+    ["Wor101", 150000, "Requested", date(-1), "School fees"],
+    ["Wor102", 300000, "Advance", date(-4)],
   );
   add("Quotes", ["Teak wardrobe", "Cus102", 3100000, date(), "Sent"]);
   add(
@@ -182,13 +130,13 @@ export function seed() {
       "Console",
       "Sofa",
       "Pendant pair",
-      "Studio retainer",
+      "Office shelving",
       "Armchair",
       "Sideboard",
       "Kitchen fit-out",
     ].map((n, i) => [
-      n,
       "Cus10" + ((i % 3) + 1),
+      n,
       [2800000, 950000, 2200000, 370000, 1200000, 850000, 1350000, 4200000][i],
       date(-[0, 1, 3, 5, 9, 15, 23, 29][i]),
       date(6 - i),
@@ -199,7 +147,7 @@ export function seed() {
     ...d.Invoices.map((v, i) => [
       v.id,
       i < 3 ? [1400000, 400000, 900000][i] : v.amount,
-      i < 3 ? "Deposit" : "Balance",
+      i < 3 ? "Advance" : "Balance",
       ["Bank", "Cash", "M-Pesa", "Mixx by Yas"][i % 4],
       v.date,
       "JK26" + i,
@@ -208,53 +156,9 @@ export function seed() {
   );
   add(
     "Expenses",
-    ["Transport", "Masaki Movers", 85000, date(-1), "Cash", "Delivery"],
-    ["Timber", "Keko Timber", 680000, date(-4), "Bank", "Mvule"],
+    ["Masaki Movers", "Transport", 85000, date(-1), "Cash"],
+    ["Keko Timber", "Timber", 680000, date(-4), "Transfer"],
   );
-  add(
-    "Projects",
-    [
-      "Oysterbay villa",
-      "Concept & mood board",
-      "Cus101",
-      "Oysterbay",
-      date(15),
-      7800000,
-      4950000,
-    ],
-    [
-      "Masaki apartment",
-      "Installation",
-      "Cus102",
-      "Masaki",
-      date(4),
-      4200000,
-      2800000,
-    ],
-  );
-  add("Consultations", [
-    "Pro101",
-    date(-6),
-    "Coastal living room with local timber",
-  ]);
-  add("Mood boards", [
-    "Pro101",
-    "Indigo, sisal and natural mvule",
-    "/studio.png",
-  ]);
-  add("Proposals", [
-    "Pro102",
-    "Living and dining fit-out",
-    4200000,
-    "Approved",
-  ]);
-  add("BOQ", ["Pro102", "Dining chairs", 6, 210000]);
-  add("Installations", [
-    "Pro102",
-    date(3),
-    "Juma & Baraka",
-    "Lift access booked",
-  ]);
   d.Staff[4].worker = "Wor101";
   return d;
 }

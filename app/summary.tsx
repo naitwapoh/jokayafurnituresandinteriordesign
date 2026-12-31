@@ -3,170 +3,96 @@ import {
   Wallet,
   Hammer,
   Clock,
-  Palette,
   Package,
   Banknote,
   Receipt,
   TrendingUp,
+  Users,
 } from "lucide-react";
-import { DB, Row, date } from "./model";
-import { money, Export } from "./page";
-function sum(rows: Row[] = [], key = "amount") {
-  return rows.reduce((a, b) => a + Number(b[key] || 0), 0);
-}
+import {
+  DB,
+  Row,
+  date,
+  lowStock,
+  day,
+  money,
+  paidTo,
+  sum,
+  wageOf,
+} from "./model";
+import { totals } from "./reports";
 export default function Dashboard({
   db,
-  page,
   nav,
   owner,
-  vat,
+  quick,
 }: {
   db: DB;
-  page: string;
   nav: (k: string, id?: string) => void;
   owner: boolean;
-  vat: number;
+  quick: React.ReactNode;
 }) {
   const [week, period] = useState(true);
-  const sales = sum(db.Invoices),
-    expenses = sum(db.Expenses),
-    tax = (sales * vat) / (100 + vat);
-  const payroll =
-    db.Workers?.map((w) => {
-      const days = new Set(
-        db.Attendance.filter((a) => a.worker === w.id && a.clockOut).map(
-          (a) => a.date,
-        ),
-      ).size;
-      const entries = db.Payroll?.filter((p) => p.worker === w.id) || [];
-      const advances = sum(
-        entries.filter((p) => p.type === "Advance"),
-        "quantity",
-      );
-      const gross =
-        days * w.dailyWage +
-        sum(
-          entries.filter((p) => p.type === "Piece-work"),
-          "quantity",
-        ) *
-          w.pieceRate;
-      return { name: w.name, days, gross, advances, net: gross - advances };
-    }) || [];
-  const profit = sales - tax - expenses - sum(payroll, "gross");
-  const jobs = db.Orders?.filter((o) => o.stage !== "Delivered") || [];
-  const low: Row[] = ["Products", "Decor", "Materials"].flatMap(
+  const { sales, received, expenses, profit } = totals(db);
+  const jobs = db.Orders?.filter((o) => !o.completed) || [];
+  const low: Row[] = ["Products", "Materials"].flatMap(
     (k) =>
       db[k]
-        ?.filter((x) => x.stock <= x.reorderLevel)
+        ?.filter((r) => !r.removed && lowStock(r))
         .map((r) => ({ ...r, k })) || [],
   );
-  const metrics: [string, string, string, any][] = [
-    ["Invoices", "Sales", money(sales), Wallet],
+  // Workers paid ahead do not reduce what is owed to the others.
+  const owed = (db.Workers || []).reduce(
+    (a, w) => a + Math.max(0, wageOf(db, w.id) - paidTo(db, w.id)),
+    0,
+  );
+  const due = jobs.filter((o) => o.due <= date(3)).length;
+  type Card = [string, string, string, any, boolean?];
+  const groups: [string, Card[]][] = [
     [
-      "Payments",
-      "Deposits",
-      money(sum(db.Payments?.filter((p) => p.type === "Deposit"))),
-      Banknote,
-    ],
-    ["Orders", "In production", String(jobs.length), Hammer],
-    [
-      "Orders",
-      "Due within 3 days",
-      String(jobs.filter((o) => o.due <= date(3)).length),
-      Clock,
-    ],
-    [
-      "Projects",
-      "Active projects",
-      String(db.Projects?.filter((p) => p.phase !== "Handover").length),
-      Palette,
-    ],
-    ["Products", "Low stock", String(low.length), Package],
-    ["Invoices", "Outstanding", money(sales - sum(db.Payments)), Receipt],
-    ["Reports", "Est. profit", money(profit), TrendingUp],
-  ];
-  if (page !== "Overview") {
-    const reports: DB = { Payroll: payroll };
-    if (page === "Reports")
-      Object.assign(reports, {
-        Summary: [
-          { sales, expenses, vat: tax, payroll: sum(payroll, "gross"), profit },
+      "Money",
+      [
+        ["Invoices", "Sales", money(sales), Wallet],
+        ["Invoices", "Received", money(received), Banknote],
+        [
+          "Invoices",
+          "Outstanding",
+          money(sales - received),
+          Receipt,
+          sales > received,
         ],
-        Sales: db.Invoices,
-        Expenses: db.Expenses,
-        Projects: db.Projects.map(({ name, revenue, cost }) => ({
-          name,
-          revenue,
-          cost,
-          profit: revenue - cost,
-        })),
-      });
-    return (
-      <>
-        {page === "Reports" ? (
-          <>
-            <Export db={reports} />
-            <p>
-              All dates · Profit estimates deduct included VAT, recorded
-              expenses and gross wages. Project estimates use entered revenue
-              and cost.
-            </p>
-          </>
-        ) : (
-          <p>
-            All dates · One daily wage per completed workday, plus pieces ×
-            rate, less advances.
-          </p>
-        )}
-        {Object.entries(reports).map(([k, rows]) => (
-          <section className="panel" key={k}>
-            <header>
-              <h3>{k}</h3>
-            </header>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    {Object.keys(rows[0] || {}).map((f) => (
-                      <th key={f}>{f}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={i}>
-                      {Object.entries(r).map(([f, v]) => (
-                        <td key={f}>
-                          {typeof v === "number" && f !== "days"
-                            ? money(v)
-                            : f === "customer"
-                              ? db.Customers.find((c) => c.id === v)?.name
-                              : v}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ))}
-      </>
-    );
-  }
+        ["Expenses", "Expenses", money(expenses), Wallet],
+        ["Payroll", "Wages remaining", money(owed), Users, owed > 0],
+        ["Reports", "Profit", money(profit), TrendingUp],
+      ],
+    ],
+    [
+      "Workshop and stock",
+      [
+        ["Orders", "In production", String(jobs.length), Hammer],
+        ["Orders", "Due within 3 days", String(due), Clock, due > 0],
+        ["Products", "Low stock", String(low.length), Package, low.length > 0],
+      ],
+    ],
+  ];
+  const open = (k: string, n: string) =>
+    nav(k === "Payroll" ? "Workers" : n === "Low stock" ? low[0]?.k || k : k);
   const points = Array.from({ length: week ? 7 : 30 }, (_, i) =>
     date(i - (week ? 6 : 29)),
   );
   const trend = (k: string, f: string) =>
     points.map((day) =>
       sum(
-        db[k]?.filter((r) => (r.date || r.due) === day),
+        db[k]?.filter((r) => r.date === day),
         f,
       ),
     );
-  const vals = db.Invoices
-    ? trend("Invoices", "amount")
-    : points.map((day) => db.Projects.filter((r) => r.due === day).length);
+  const vals = trend("Invoices", "amount");
+  const spark: Record<string, number[]> = {
+    Sales: vals,
+    Received: trend("Payments", "amount"),
+    Expenses: trend("Expenses", "amount"),
+  };
   const line = (a: number[]) =>
     a
       .map(
@@ -178,118 +104,107 @@ export default function Dashboard({
       .join(" ");
   return (
     <>
-      <div className="metrics">
-        {metrics
-          .filter(([k]) => db[k] || (k === "Reports" && owner))
-          .map(([k, n, v, Icon], i) => (
-            <button
-              key={n}
-              className="panel metric"
-              onClick={() => nav(n === "Low stock" ? low[0]?.k || k : k)}
-            >
-              <div>
-                <Icon />
-                {n}
-              </div>
-              <strong>{v}</strong>
-              {[0, 1].includes(i) && db.Invoices && (
-                <svg viewBox="0 0 160 40">
-                  <polyline
-                    points={line(
-                      i
-                        ? points.map((d) =>
-                            sum(
-                              db.Payments.filter(
-                                (p) => p.type === "Deposit" && p.date === d,
-                              ),
-                            ),
-                          )
-                        : vals,
+      {quick}
+      {groups.map(([name, cards]) => {
+        const shown = cards.filter(
+          ([k]) => db[k] || (k === "Reports" && owner),
+        );
+        return (
+          shown.length > 0 && (
+            <section key={name} className="cardGroup">
+              <h3>{name}</h3>
+              <div className="metrics">
+                {shown.map(([k, n, v, Icon, warn]) => (
+                  <button
+                    key={n}
+                    className={"panel metric" + (warn ? " alert" : "")}
+                    onClick={() => open(k, n)}
+                  >
+                    <div>
+                      <Icon />
+                      {n}
+                    </div>
+                    <strong>{v}</strong>
+                    {spark[n] && (
+                      <svg viewBox="0 0 160 40" aria-hidden="true">
+                        <polyline
+                          points={line(spark[n])}
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3"
+                        />
+                      </svg>
                     )}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                  />
-                </svg>
-              )}
-            </button>
-          ))}
-      </div>
-      <section className="panel pad">
-        <header>
-          <h3>
-            {db.Invoices ? "Sales" : "Project deadlines"} ·{" "}
-            {db.Invoices
-              ? money(vals.reduce((a, b) => a + b, 0))
-              : vals.reduce((a, b) => a + b, 0)}
-          </h3>
-          <div className="tabs">
-            {["Weekly", "Monthly"].map((x, i) => (
-              <button
-                key={x}
-                className={week === !i ? "on" : ""}
-                onClick={() => period(!i)}
-              >
-                {x}
-              </button>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )
+        );
+      })}
+      {db.Invoices && (
+        <section className="panel pad">
+          <header>
+            <h3>Sales · {money(vals.reduce((a, b) => a + b, 0))}</h3>
+            <div className="tabs">
+              {["Weekly", "Monthly"].map((x, i) => (
+                <button
+                  key={x}
+                  className={week === !i ? "on" : ""}
+                  onClick={() => period(!i)}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+          </header>
+          <div className="bars">
+            {vals.map((v, i) => (
+              <div key={i} title={points[i] + " · " + money(v)}>
+                <b
+                  style={{
+                    height: Math.max(1, (95 * v) / Math.max(...vals, 1)) + "%",
+                  }}
+                />
+                <small>{week || i % 6 === 0 ? points[i].slice(8) : ""}</small>
+              </div>
             ))}
           </div>
-        </header>
-        <div className="bars">
-          {vals.map((v, i) => (
-            <div
-              key={i}
-              title={points[i] + " · " + (db.Invoices ? money(v) : v)}
-            >
-              <b
-                style={{
-                  height: Math.max(1, (95 * v) / Math.max(...vals, 1)) + "%",
-                }}
-              />
-              <small>{week || i % 6 === 0 ? points[i].slice(8) : ""}</small>
-            </div>
-          ))}
-        </div>
-      </section>
-      {[[...(db.Orders ? jobs : db.Projects || db.Invoices)], low].map(
-        (a, i) => (
-          <section className="panel pad" key={i}>
-            <h3>
-              {i
-                ? "Low stock"
-                : db.Orders
-                  ? "Production orders"
-                  : db.Projects
-                    ? "Design studio"
-                    : "Invoices"}
-            </h3>
-            {a.slice(0, 6).map((r) => (
-              <button
-                className="item"
-                key={r.id}
-                onClick={() =>
-                  nav(
-                    r.k ||
-                      (db.Orders
-                        ? "Orders"
-                        : db.Projects
-                          ? "Projects"
-                          : "Invoices"),
-                    r.id,
-                  )
-                }
-              >
-                {r.name}
-                <span className="badge">
-                  {i
-                    ? r.stock + " left"
-                    : r.stage || r.phase || money(r.amount)}
-                </span>
-              </button>
-            ))}
-          </section>
-        ),
+        </section>
       )}
+      <div className="split">
+        {(
+          [
+            db.Orders
+              ? ["Orders", "Production orders", jobs]
+              : ["Invoices", "Sales", db.Invoices || []],
+            ["", "Low stock", low],
+          ] as [string, string, Row[]][]
+        )
+          .filter(([k]) => !k || db[k])
+          .map(([k, name, rows]) => (
+            <section className="panel pad" key={name}>
+              <h3>{name}</h3>
+              {!rows.length && <p>Nothing here right now.</p>}
+              {rows.slice(0, 6).map((r) => (
+                <button
+                  className="item"
+                  key={(r.k || k) + r.id}
+                  onClick={() => nav(r.k || k, r.id)}
+                >
+                  {r.name}
+                  <span className={"badge" + (k ? "" : " warn")}>
+                    {k === "Orders"
+                      ? "Due " + day(r.due)
+                      : k
+                        ? money(r.amount)
+                        : r.stock + " left"}
+                  </span>
+                </button>
+              ))}
+            </section>
+          ))}
+      </div>
     </>
   );
 }
