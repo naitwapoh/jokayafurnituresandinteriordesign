@@ -13,7 +13,6 @@ import {
   Ellipsis,
   CalendarDays,
   Receipt,
-  Lamp,
   Banknote,
   LogOut,
   Plus,
@@ -25,7 +24,6 @@ import {
   Wallet,
   Contact,
   Package,
-  Palette,
   Settings,
   HelpCircle,
   ChartColumn,
@@ -37,34 +35,40 @@ import {
 import {
   Row,
   DB,
-  schema,
   fields,
   label,
+  columns,
+  cell,
+  isMoney,
+  lowStock,
+  money,
+  paidTo,
   access,
   date,
-  studio,
   sales,
   stages,
 } from "./model";
 import Dashboard from "./summary";
+import Reports, { ExcelButton, Totals } from "./reports";
+import { downloadExcel } from "./excel";
 const titles: Record<string, string> = {
   Orders: "Production orders",
-  Decor: "Decor catalogue",
   Materials: "Raw materials",
-  Projects: "Design studio",
+  Invoices: "Sales",
   Staff: "Staff & roles",
   Usage: "Material use",
   Problems: "Problem reports",
-  Payroll: "Payroll entries",
+  Payroll: "Worker payments",
 };
 const title = (k: string) => titles[k] || k;
 const singular: Record<string, string> = {
   Usage: "material use",
-  Payroll: "payroll entry",
+  Payroll: "worker payment",
+  Invoices: "sale",
+  Materials: "raw material",
+  Orders: "production order",
   Staff: "staff member",
   Attendance: "attendance",
-  Decor: "decor item",
-  BOQ: "BOQ line",
 };
 const one = (k: string) => singular[k] || k.toLowerCase().replace(/s$/, "");
 const icons: Record<string, any> = {
@@ -72,7 +76,6 @@ const icons: Record<string, any> = {
   Profile: UserRound,
   "My jobs": Hammer,
   Expenses: Receipt,
-  Decor: Lamp,
   Payroll: Banknote,
   Overview: LayoutDashboard,
   Products: Armchair,
@@ -81,15 +84,12 @@ const icons: Record<string, any> = {
   Workers: Users,
   Attendance: Clock,
   Customers: Contact,
-  Projects: Palette,
   Reports: ChartColumn,
   Settings,
   Help: HelpCircle,
   Staff: Users,
   Invoices: Wallet,
 };
-export const money = (n: number) =>
-  "TSh " + Math.round(n).toLocaleString("en-US");
 function Brand() {
   return (
     <div className="brand flex items-center gap-3">
@@ -108,7 +108,7 @@ function Demo() {
     </span>
   );
 }
-export function Export({ db }: { db: DB }) {
+function Export({ db }: { db: DB }) {
   function download(csv: boolean) {
     const escape = (x: any) =>
       '"' +
@@ -324,17 +324,29 @@ export default function Page() {
   const active = page === "My jobs" ? "Orders" : page;
   const row = db[active]?.find((r) => r.id === selected);
   const links = access[role] || [];
-  const ref = (k: string, id: string) =>
-    db[k]?.find((r) => r.id === id)?.name || id;
-  const balance = (r: Row) =>
-    r.amount -
-    db.Payments.filter((p) => p.invoice === r.id).reduce(
-      (a, p) => a + p.amount,
-      0,
-    );
+  const text = (k: string, r: Row, f: string, t?: string) =>
+    cell(db, k, r, f, t);
   function value(k: string, r: Row, f: string, t: string) {
     const v = r[f];
-    if (t?.startsWith("@")) return ref(t.slice(1), v);
+    if (f === "remaining") {
+      const left = text(k, r, f, t);
+      const none = k === "Workers" && !r.totalWage;
+      return (
+        <span className={"badge " + (left > 0 ? "warn" : none ? "" : "good")}>
+          {left > 0 ? money(left) : none ? "No wage set" : "Fully paid"}
+        </span>
+      );
+    }
+    if (f === "paid")
+      return (
+        <>
+          {money(text(k, r, f, t))}
+          <small>
+            Advance {money(paidTo(db, r.id, "Advance"))} · Requested{" "}
+            {money(paidTo(db, r.id, "Requested"))}
+          </small>
+        </>
+      );
     if (t === "file" && v)
       return v.startsWith("data:application") ? (
         <a download="receipt.pdf" href={v}>
@@ -343,9 +355,8 @@ export default function Page() {
       ) : (
         <img alt={f} src={v} className="max-h-48 rounded-xl" />
       );
-    if (t === "#" && !["stock", "reorderLevel", "quantity", "vat"].includes(f))
-      return money(v);
-    return v ?? "—";
+    if (v == null || v === "") return text(k, r, f, t) || "—";
+    return isMoney(f, t) ? money(v) : text(k, r, f, t);
   }
   function add(k: string, defaults: Row = {}) {
     return (
@@ -358,26 +369,37 @@ export default function Page() {
       )
     );
   }
-  function table(k: string, rows = db[k], nested = false, defaults: Row = {}) {
-    const cols = fields(k, role)
-      .filter(([, t]) => t !== "secret" && t !== "file")
-      .slice(0, worker ? 3 : 5);
+  function table(
+    k: string,
+    rows = db[k],
+    nested = false,
+    defaults: Row = {},
+    action?: React.ReactNode,
+    name = title(k),
+  ) {
+    const cols = columns(k, role)
+      .filter(([, t]) => t !== "file")
+      .slice(0, worker ? 3 : k === "Orders" ? 5 : 7);
+    const num = (t?: string) => (t === "#" ? "num" : "");
     return (
       <section key={k} className="panel">
         {nested && (
           <header>
-            <h3>{title(k)}</h3>
-            {add(k, defaults)}
+            <h3>
+              {name} <span className="count">{rows.length}</span>
+            </h3>
+            {action || add(k, defaults)}
           </header>
         )}
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                {cols.map(([f]) => (
-                  <th key={f}>{label(f)}</th>
+                {cols.map(([f, t]) => (
+                  <th key={f} className={num(t)}>
+                    {label(f, k)}
+                  </th>
                 ))}
-                {k === "Invoices" && <th>Balance</th>}
                 <th />
               </tr>
             </thead>
@@ -395,22 +417,22 @@ export default function Page() {
                   }
                 >
                   {cols.map(([f, t], i) => (
-                    <td key={f}>
+                    <td key={f} className={num(t)}>
                       <span
                         className={
-                          ["stage", "phase", "status"].includes(f)
-                            ? "badge"
+                          ["stage", "status", "method", "type"].includes(f)
+                            ? "badge " +
+                              String(r[f]).toLowerCase().split(" ")[0]
                             : ""
                         }
                       >
                         {value(k, r, f, t)}
                       </span>
-                      {!i && r.stock <= r.reorderLevel && (
+                      {!i && lowStock(r) && (
                         <small className="low">Low stock</small>
                       )}
                     </td>
                   ))}
-                  {k === "Invoices" && <td>{money(balance(r))}</td>}
                   <td>
                     <ChevronRight />
                   </td>
@@ -439,31 +461,29 @@ export default function Page() {
             )}
           </header>
           <div className="facts">
-            {fields(k, role)
-              .filter(([, t]) => t !== "secret")
-              .map(([f, t]) => (
-                <div key={f}>
-                  <small>{label(f)}</small>
-                  {worker && f === "stage" ? (
-                    <select
-                      value={r.stage}
-                      onChange={(e) =>
-                        request("save", {
-                          key: k,
-                          id: r.id,
-                          data: { stage: e.target.value },
-                        })
-                      }
-                    >
-                      {stages.split("|").map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    value(k, r, f, t)
-                  )}
-                </div>
-              ))}
+            {columns(k, role).map(([f, t]) => (
+              <div key={f}>
+                <small>{label(f, k)}</small>
+                {worker && f === "stage" ? (
+                  <select
+                    value={r.stage}
+                    onChange={(e) =>
+                      request("save", {
+                        key: k,
+                        id: r.id,
+                        data: { stage: e.target.value },
+                      })
+                    }
+                  >
+                    {stages.split("|").map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                ) : (
+                  value(k, r, f, t)
+                )}
+              </div>
+            ))}
           </div>
           {k === "Orders" &&
             (worker ? (
@@ -486,7 +506,7 @@ export default function Page() {
             ))}
           {k === "Invoices" && (
             <h3>
-              Balance {money(balance(r))} · Included VAT{" "}
+              Included VAT{" "}
               {money((r.amount * session.vat) / (100 + session.vat))}
             </h3>
           )}
@@ -500,7 +520,7 @@ export default function Page() {
                 })
               }
             >
-              Create invoice
+              Create sale
             </button>
           )}
         </section>
@@ -521,26 +541,24 @@ export default function Page() {
   }
   const clock = db.Attendance?.find((r) => !r.clockOut);
   const tabs = [
-    studio,
     sales,
     ["Orders", "Usage", "Problems"],
-    ["Workers", "Attendance"],
-    [...(role === "Designer" ? ["Decor"] : ["Materials"]), "Suppliers"],
+    ["Workers", "Payroll", "Attendance"],
+    ["Materials", "Suppliers"],
   ].find((a) => a.includes(page));
 
   const primary = worker
     ? ["Today", "My jobs", "Materials"]
     : role === "Designer"
-      ? ["Overview", "Projects", "Products", "Customers"]
+      ? ["Overview", "Materials", "Products", "Customers"]
       : role === "Cashier"
         ? ["Overview", "Invoices", "Products", "Customers"]
-        : ["Overview", "Orders", "Invoices", "Projects"];
+        : ["Overview", "Orders", "Invoices", "Materials"];
   const slot =
     menu || !primary.includes(page) ? primary.length : primary.indexOf(page);
   const short: Record<string, string> = {
     Overview: "Home",
     Invoices: "Sales",
-    Projects: "Studio",
     Orders: "Orders",
     Materials: "Materials",
   };
@@ -554,7 +572,8 @@ export default function Page() {
           ![
             "Usage",
             "Problems",
-            ...studio.slice(1),
+            "Payroll",
+            "Attendance",
             "Suppliers",
             "Quotes",
             "Payments",
@@ -577,7 +596,7 @@ export default function Page() {
               onClick={() => nav(k)}
             >
               <Icon />
-              {k === "Invoices" ? "Sales & invoices" : title(k)}
+              {title(k)}
             </button>
           );
         })}
@@ -676,7 +695,21 @@ export default function Page() {
         <div className="content">
           <header>
             <h1>{title(page)}</h1>
-            {db[active] && !row && add(active)}
+            {db[active] && !row && !worker && page !== "Settings" && (
+              <div className="actions">
+                <ExcelButton
+                  run={() =>
+                    downloadExcel(
+                      db,
+                      role,
+                      title(active).replaceAll(" ", "-"),
+                      [{ k: active, name: title(active) }],
+                    )
+                  }
+                />
+                {add(active)}
+              </div>
+            )}
           </header>
           {tabs && !worker && (
             <div className="tabs">
@@ -688,14 +721,22 @@ export default function Page() {
                     key={k}
                     onClick={() => nav(k)}
                   >
-                    {k}
+                    {title(k)}
                   </button>
                 ))}
             </div>
           )}
           {!edit && warning}
-          {["Overview", "Reports", "Payroll"].includes(page) && !row && (
-            <Dashboard {...{ db, page, nav, owner, vat: session.vat }} />
+          {page === "Overview" && (
+            <Dashboard {...{ db, nav, owner, vat: session.vat }} />
+          )}
+          {page === "Reports" && (
+            <Reports
+              {...{ db, role, vat: session.vat }}
+              table={(k, action, name) =>
+                table(k, db[k], true, {}, action, name)
+              }
+            />
           )}
           {page === "Settings" && (
             <section className="panel pad">
@@ -754,9 +795,11 @@ export default function Page() {
           )}
           {page === "Help" &&
             [
-              "Workshop|Open a production order and edit the stage. Recorded material use reduces stock and adds to job costs.",
-              "Sales|Create a quote, convert it to an invoice and record deposits and balances under Payments. Enter VAT-inclusive totals. Order deposits are planning records, separate from invoice payments.",
-              "Worker|Clock in under Today. Open My jobs to update a stage, record usage or report a problem. Match worker and staff phone numbers when creating an account.",
+              "Raw materials|Add the supplier under Suppliers first, then choose it on the raw material. The supplier contact fills in by itself. Items with 5 or fewer in stock are marked low.",
+              "Production|Open a production order and edit the stage. Recorded material use reduces stock and adds to job costs.",
+              "Sales|Add a sale with the customer, product, amount required and dates. Record what the customer pays under Payments, and the amount remaining updates by itself. Enter VAT-inclusive totals. Order deposits are planning records, separate from sale payments.",
+              "Workers|Set each worker's total wage. When you pay, open the worker and add a worker payment, marked Advance or Requested. Paid and remaining amounts update by themselves.",
+              "Reports|Owners can download every category in one Excel file, or one category at a time.",
               "Backup|Owners can export all tables from Settings. Restore replaces all changes with the initial sample.",
             ].map((x) => (
               <section className="panel pad" key={x}>
@@ -771,6 +814,7 @@ export default function Page() {
               detail(active, db.Settings[0])
             ) : (
               <>
+                {!worker && <Totals db={db} k={active} />}
                 <div className="input search">
                   <Search />
                   <input
@@ -782,8 +826,8 @@ export default function Page() {
                 {table(
                   active,
                   db[active].filter((r) =>
-                    fields(active, role).some(([f, t]) =>
-                      String(value(active, r, f, t))
+                    columns(active, role).some(([f, t]) =>
+                      String(text(active, r, f, t) ?? "")
                         .toLowerCase()
                         .includes(search.toLowerCase()),
                     ),
@@ -833,15 +877,19 @@ export default function Page() {
             <div className="facts">
               {fields(edit.k, role).map(([f, t]) => {
                 const opts = t?.startsWith("@")
-                  ? db[t.slice(1)]?.map((x) => [x.id, x.name])
+                  ? db[t.slice(1)]?.map((x) => [
+                      x.id,
+                      t === "@Invoices"
+                        ? text("Payments", { invoice: x.id }, "invoice", t)
+                        : x.name + (t === "@Suppliers" ? " · " + x.phone : ""),
+                    ])
                   : t?.includes("|")
                     ? t.split("|").map((x) => [x, x])
                     : null;
                 return (
                   <label key={f}>
-                    {edit.k === "Payroll" && f === "quantity"
-                      ? "Advance (TSh) or pieces"
-                      : label(f)}
+                    {label(f, edit.k)}
+                    {isMoney(f, t) && " (TSh)"}
                     {opts ? (
                       <select required name={f} defaultValue={edit.r[f] || ""}>
                         <option value="">Select…</option>
@@ -854,6 +902,11 @@ export default function Page() {
                     ) : (
                       <input
                         name={f}
+                        list={
+                          edit.k === "Invoices" && f === "name"
+                            ? "product-names"
+                            : undefined
+                        }
                         type={
                           t === "#"
                             ? "number"
@@ -882,6 +935,11 @@ export default function Page() {
                 );
               })}
             </div>
+            <datalist id="product-names">
+              {db.Products?.map((p) => (
+                <option key={p.id} value={p.name} />
+              ))}
+            </datalist>
             {warning}
             <button className="primary" disabled={busy}>
               Save

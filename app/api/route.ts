@@ -3,8 +3,23 @@ import fs from "node:fs";
 import { scryptSync, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { seed } from "../seed";
-import { access, fields, schema, DB, Row, date } from "../model";
+import {
+  access,
+  fields,
+  label,
+  paidFor,
+  paidTo,
+  schema,
+  DB,
+  Row,
+  date,
+} from "../model";
+import { upgrade } from "../upgrade";
 const file = ".data/demo.json";
+// Sample accounts have publicly known passwords, so they are off unless testing.
+const sampleIds = ["Sta101", "Sta102", "Sta103", "Sta104", "Sta105"];
+const canSignIn = (r: Row) =>
+  process.env.JOKAYA_SAMPLE_LOGINS === "1" || !sampleIds.includes(r.id);
 const norm = (s: string) =>
   s
     .trim()
@@ -55,6 +70,7 @@ export async function POST(req: NextRequest) {
       !hosted && fs.existsSync(file)
         ? JSON.parse(fs.readFileSync(file, "utf8"))
         : seed();
+  upgrade(db);
   let updated: string | undefined;
   async function save(records: DB) {
     if (!hosted) return saveLocal(records);
@@ -93,6 +109,7 @@ export async function POST(req: NextRequest) {
           : undefined
         : db.Staff.find(
             (r) =>
+              canSignIn(r) &&
               [norm(r.email), norm(r.phone)].includes(norm(login)) &&
               [r.password, r.pin].includes(secret) &&
               secret,
@@ -105,7 +122,9 @@ export async function POST(req: NextRequest) {
   if (action === "logout") await save(db);
   const uid = db.sessions.find((s) => s.token === token)?.user;
   const user =
-    uid === "office-admin" ? admin : db.Staff.find((r) => r.id === uid);
+    uid === "office-admin"
+      ? admin
+      : db.Staff.find((r) => r.id === uid && canSignIn(r));
   if (!user) {
     const empty = NextResponse.json({ snapshot: updated });
     empty.cookies.delete("jk");
@@ -179,7 +198,7 @@ export async function POST(req: NextRequest) {
             v !== "/studio.png" &&
             !/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(v))
         )
-          return fail("Check " + f);
+          return fail("Check " + label(f, k).toLowerCase());
         next[f] = v;
       }
       if (k === "Staff") {
@@ -201,14 +220,17 @@ export async function POST(req: NextRequest) {
               name: next.name,
               trade: "Workshop",
               phone: next.phone,
-              dailyWage: 0,
-              pieceRate: 0,
+              totalWage: 0,
             };
             db.Workers.push(w);
           }
           next.worker = w.id;
         }
       }
+      // Existing payments, leaving out the one being edited.
+      const others = (t: string): DB => ({
+        [t]: k === t ? db[t].filter((x) => x.id !== id) : db[t],
+      });
       if (k === "Usage") {
         const m = db.Materials.find((r) => r.id === next.material)!,
           o = db.Orders.find((r) => r.id === next.order)!;
@@ -223,14 +245,26 @@ export async function POST(req: NextRequest) {
             ? next
             : db.Invoices.find((x) => x.id === next.invoice)!;
         if (
-          db.Payments.filter((x) => x.invoice === inv.id && x.id !== id).reduce(
-            (a, b) => a + b.amount,
-            0,
-          ) +
+          paidFor(others("Payments"), inv.id) +
             (k === "Payments" ? next.amount : 0) >
           inv.amount
         )
-          return fail("Payments exceed invoice total");
+          return fail("Payments exceed the amount required");
+      }
+      if (k === "Invoices" && next.due < next.date)
+        return fail("End date is before the starting date");
+      if (k === "Workers") next.totalWage ??= 0;
+      if (k === "Payroll" || k === "Workers") {
+        const w =
+          k === "Workers"
+            ? next
+            : db.Workers.find((x) => x.id === next.worker)!;
+        if (
+          paidTo(others("Payroll"), w.id) +
+            (k === "Payroll" ? next.amount : 0) >
+          w.totalWage
+        )
+          return fail("Payments exceed the worker's total wage");
       }
       if (k === "Orders" && next.deposit > next.price)
         return fail("Deposit exceeds price");
